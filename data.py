@@ -62,9 +62,14 @@ def _price_vnd(symbol: str, days: int) -> pd.DataFrame:
     df = pd.DataFrame(js)
     if df.empty:
         return df
-    df = df.rename(columns={"adOpen": "open", "adHigh": "high", "adLow": "low", "adClose": "close", "nmVolume": "volume"})
-    df["date"] = pd.to_datetime(df["date"])
-    return df.set_index("date")[["open", "high", "low", "close", "volume"]].sort_index()
+    # Dùng giá đã điều chỉnh (ad*) — chọn cột trước khi đổi tên để không bị trùng với cột open/high/low/close gốc
+    out = pd.DataFrame({
+        "date": pd.to_datetime(df["date"]),
+        "open": df["adOpen"], "high": df["adHigh"], "low": df["adLow"], "close": df["adClose"],
+        "volume": df["nmVolume"],
+    })
+    out = out.set_index("date").sort_index()
+    return out[~out.index.duplicated(keep="last")]
 
 
 # ---------------------------------------------------------------- Thông tin DN
