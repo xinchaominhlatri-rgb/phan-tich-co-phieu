@@ -13,7 +13,7 @@ import requests
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"}
 VND = "https://api-finfo.vndirect.com.vn/v4"
 TIMEOUT = 20
-DATA_VERSION = 2  # tăng số này khi đổi cách đọc dữ liệu, để bộ nhớ đệm của ứng dụng tự làm mới
+DATA_VERSION = 3  # tăng số này khi đổi cách đọc dữ liệu, để bộ nhớ đệm của ứng dụng tự làm mới
 
 session = requests.Session()
 session.headers.update(UA)
@@ -58,7 +58,19 @@ def _price_vci(symbol: str, days: int) -> pd.DataFrame:
     return df.set_index("date").sort_index()
 
 
+INDEXES = ("VNINDEX", "VN30", "HNXINDEX", "HNX30", "UPCOMINDEX")
+
+
 def _price_vnd(symbol: str, days: int) -> pd.DataFrame:
+    if symbol.upper() in INDEXES:
+        js = _get(f"{VND}/vnmarket_prices?sort=date:desc&q=code:{symbol}&size={days}").json()["data"]
+        df = pd.DataFrame(js)
+        if df.empty:
+            return df
+        out = pd.DataFrame({"date": pd.to_datetime(df["date"]), "open": df["open"], "high": df["high"],
+                            "low": df["low"], "close": df["close"], "volume": df["accumulatedVol"]})
+        out = out.set_index("date").sort_index()
+        return out[~out.index.duplicated(keep="last")]
     js = _get(f"{VND}/stock_prices?sort=date&q=code:{symbol}&size={days}").json()["data"]
     df = pd.DataFrame(js)
     if df.empty:
