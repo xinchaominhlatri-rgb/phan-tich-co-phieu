@@ -13,6 +13,7 @@ import requests
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"}
 VND = "https://api-finfo.vndirect.com.vn/v4"
 TIMEOUT = 20
+DATA_VERSION = 2  # tăng số này khi đổi cách đọc dữ liệu, để bộ nhớ đệm của ứng dụng tự làm mới
 
 session = requests.Session()
 session.headers.update(UA)

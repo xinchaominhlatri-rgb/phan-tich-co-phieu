@@ -38,7 +38,7 @@ def bucket(minutes_open, minutes_closed=60):
 
 # ------------------------------------------------------------------ cache
 @st.cache_data(ttl=3600 * 12, max_entries=200, show_spinner=False)
-def load_price(sym, bucket_key=0):
+def load_price(sym, bucket_key=0, data_version=D.DATA_VERSION):
     return D.price_history(sym, 1000), now_vn()
 
 

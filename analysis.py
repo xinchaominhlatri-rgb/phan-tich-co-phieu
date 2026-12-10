@@ -7,7 +7,8 @@ import pandas as pd
 
 # ================================================================ Chỉ báo kỹ thuật
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    d = df.copy()
+    d = df.loc[:, ~df.columns.duplicated()].copy()
+    d = d[~d.index.duplicated(keep="last")]
     c, h, l, v = d["close"], d["high"], d["low"], d["volume"]
 
     for n in (10, 20, 50, 100, 200):
