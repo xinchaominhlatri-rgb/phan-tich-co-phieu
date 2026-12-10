@@ -1,5 +1,7 @@
 # Công cụ phân tích cổ phiếu Việt Nam
 
+🌐 **Dùng trực tuyến:** https://phan-tich-co-phieu-vn.streamlit.app
+
 Nhập mã chứng khoán (FPT, HPG, ACB, VCB, MWG…) → ứng dụng hiển thị:
 
 | Tab | Nội dung |
