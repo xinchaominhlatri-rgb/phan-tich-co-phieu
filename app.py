@@ -38,8 +38,11 @@ def bucket(minutes_open, minutes_closed=60):
 
 # ------------------------------------------------------------------ cache
 @st.cache_data(ttl=3600 * 12, max_entries=200, show_spinner=False)
-def load_price(sym, bucket_key=0, data_version=D.DATA_VERSION):
-    return D.price_history(sym, 1000), now_vn()
+def load_price(sym, bucket_key=0, data_version=0):
+    df = D.price_history(sym, 1000)
+    if df is None or df.empty:
+        raise ValueError(f"Không có dữ liệu giá cho {sym}")  # lỗi không bị lưu đệm -> lần sau tự thử lại
+    return df, now_vn()
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -140,7 +143,7 @@ if auto:
 
 st.session_state["errors"] = []
 with st.spinner(f"Đang tải dữ liệu {sym}…"):
-    px, fetched_at = safe(load_price, sym, bucket(every if auto else 5), default=(pd.DataFrame(), None))
+    px, fetched_at = safe(load_price, sym, bucket(every if auto else 5), D.DATA_VERSION, default=(pd.DataFrame(), None))
     if px is None or px.empty or len(px) < 30:
         st.error(f"Không tìm thấy dữ liệu giá cho mã **{sym}**. Kiểm tra lại mã hoặc kết nối mạng.")
         st.stop()
@@ -215,7 +218,7 @@ with tabs[0]:
     st.plotly_chart(fig, use_container_width=True)
 
     # Hiệu suất so với VN-Index
-    idx, _ = safe(load_price, "VNINDEX", bucket(every if auto else 5), default=(pd.DataFrame(), None))
+    idx, _ = safe(load_price, "VNINDEX", bucket(every if auto else 5), D.DATA_VERSION, default=(pd.DataFrame(), None))
     perf = {}
     for name, n in (("1 tuần", 5), ("1 tháng", 21), ("3 tháng", 63), ("6 tháng", 126), ("1 năm", 250)):
         row = {sym: d["close"].iloc[-1] / d["close"].iloc[-n - 1] - 1 if len(d) > n else np.nan}
