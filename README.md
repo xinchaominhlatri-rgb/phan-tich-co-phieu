@@ -7,12 +7,22 @@ Nhập mã chứng khoán (FPT, HPG, ACB, VCB, MWG…) → ứng dụng hiển t
 | Tab | Nội dung |
 |---|---|
 | 📊 Biểu đồ | Nến, SMA20/50/200, Bollinger, hỗ trợ/kháng cự tự động, khối lượng, RSI, MACD, hiệu suất so với VN-Index |
+| ⛰️ Đỉnh đáy & cấu trúc | Tự đánh dấu Swing High/Low chính theo bộ tiêu chí cố định (số nến trái/phải, chỉ nến đã xác nhận, biên độ tối thiểu theo ATR), gắn nhãn HH/HL/LH/LL, kết luận cấu trúc *Tăng / Giảm / Chưa rõ* kèm lý do và điểm vô hiệu |
 | 🚦 Tín hiệu kỹ thuật | 12 chỉ báo (MA, RSI, MACD, Stochastic, Bollinger, ADX, MFI, OBV, khối lượng) được chấm điểm và tổng hợp thành *Tích cực / Trung lập / Tiêu cực* |
 | 🔮 Dự báo | Mô phỏng Monte Carlo (vùng giá 50% / 90%), ngoại suy xu hướng, mô hình học máy (hồi quy logistic) dự đoán xác suất tăng **kèm độ chính xác kiểm định thật** |
 | 💰 Định giá & chỉ số | P/E, P/B, P/S, EPS, BVPS, ROE, ROA, cổ tức, beta…; giá trị hợp lý theo P/E & P/B lịch sử, Graham, chiết khấu EPS; biểu đồ P/E, P/B 3 năm |
 | 📑 Báo cáo tài chính | Doanh thu, LNST, biên lợi nhuận 8 quý/năm; bảng KQKD và cân đối kế toán (hỗ trợ cả ngân hàng, chứng khoán, bảo hiểm) |
 | 📰 Tin tức | Tin mới nhất về mã cổ phiếu từ Google News |
 | 📖 Giải thích chỉ số | Ý nghĩa của P/E, P/B, ROE, RSI, MACD… kèm ví dụ bằng số liệu thật của mã đang xem; tìm kiếm được (gõ không dấu cũng được) |
+
+## ☀️ Bản tin sáng
+
+Chọn **Bản tin sáng** ở đầu thanh bên trái. Ứng dụng quét danh sách mã (mặc định gần rổ VN30, sửa được), chấm điểm theo:
+cấu trúc đỉnh đáy, vị trí so với SMA50/200, 12 chỉ báo kỹ thuật, khoảng cách tới điểm vô hiệu và thanh khoản,
+rồi chia thành 🟢 *Đáng chú ý* / 🟡 *Theo dõi* / 🔴 *Thận trọng*, kèm lý do và rủi ro cho từng mã, cùng bối cảnh VN-Index.
+
+- Bản tin được lập một lần mỗi ngày (người mở đầu tiên trong ngày sẽ kích hoạt); trong giờ giao dịch làm mới mỗi giờ.
+- Đây là **bộ lọc theo quy tắc**, không phải khuyến nghị mua bán.
 
 ## Dữ liệu luôn mới như thế nào?
 
@@ -63,3 +73,4 @@ Nhấn **🔄 Làm mới dữ liệu** để xóa bộ nhớ đệm.
 - `data.py` — lấy dữ liệu từ các API
 - `analysis.py` — chỉ báo kỹ thuật, chấm điểm, dự báo, định giá
 - `glossary.py` — nội dung trang giải thích chỉ số
+- `briefing.py` — trang Bản tin sáng (quét nhiều mã)

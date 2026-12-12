@@ -103,11 +103,26 @@ def pct(x):
 
 # ------------------------------------------------------------------ sidebar
 st.sidebar.title("📈 Phân tích cổ phiếu")
-sym = st.sidebar.text_input("Mã chứng khoán", value="FPT", max_chars=10).strip().upper()
+page = st.sidebar.radio("Trang", ["🔎 Phân tích một mã", "☀️ Bản tin sáng"], horizontal=True, label_visibility="collapsed", key="page")
+with st.sidebar.expander("⛰️ Tiêu chí đỉnh đáy", expanded=False):
+    sw_left = st.slider("Số nến bên trái", 2, 10, 3, help="Swing High: đỉnh cao nhất so với N nến bên trái và M nến bên phải (Swing Low tương tự).")
+    sw_right = st.slider("Số nến bên phải (xác nhận)", 2, 10, 3,
+                         help="Chỉ dùng nến đã đóng: một đỉnh/đáy chỉ được công nhận khi đã có đủ M nến sau nó.")
+    sw_atr = st.slider("Biên độ tối thiểu (× ATR14)", 0.0, 4.0, 1.5, 0.25,
+                       help="Đỉnh/đáy chính phải cách điểm ngược chiều trước đó ít nhất ngần này lần ATR. Nhỏ hơn là dao động nhỏ, bị bỏ qua.")
+    sw_pairs = st.slider("Kết luận dựa trên số cặp đỉnh đáy", 1, 3, 2)
+    st.caption("Hai đỉnh (hoặc hai đáy) liền nhau: giữ điểm cao hơn (thấp hơn).")
+SW = dict(left=sw_left, right=sw_right, atr_mult=sw_atr)
+
+if page == "☀️ Bản tin sáng":
+    import briefing
+    briefing.render(SW, sw_pairs)
+    st.stop()
+
+st.session_state.setdefault("sym_input", "FPT")
+sym = st.sidebar.text_input("Mã chứng khoán", max_chars=10, key="sym_input").strip().upper()
 st.sidebar.caption("Ví dụ: FPT, VNM, HPG, ACB, MWG, VCB, SSI…")
 horizon = st.sidebar.slider("Tầm dự báo (phiên)", 5, 60, 20, 5)
-chart_days = st.sidebar.select_slider("Hiển thị biểu đồ", options=[60, 120, 250, 500, 1000], value=250,
-                                      format_func=lambda x: f"{x} phiên")
 st.sidebar.markdown("**Giả định định giá**")
 growth = st.sidebar.slider("Tăng trưởng EPS/năm", -10, 40, 10, 1) / 100
 discount = st.sidebar.slider("Lãi suất chiết khấu", 8, 20, 13, 1) / 100
@@ -154,6 +169,38 @@ with st.spinner(f"Đang tải dữ liệu {sym}…"):
 last, prev = d.iloc[-1], d.iloc[-2]
 price, chg = last["close"], last["close"] - prev["close"]
 
+def add_swings(fig, p, atr, row=None, n_text=8):
+    """Đánh dấu đỉnh (▼ phía trên nến) và đáy (▲ phía dưới nến).
+    Chỉ ghi chữ HH/HL/LH/LL cho `n_text` điểm gần nhất cho đỡ rối; các điểm cũ hơn rê chuột để xem."""
+    kw = dict(row=row, col=1) if row else {}
+    show_txt = set(p.tail(n_text).index)
+    for kind, sym_, pos, col, sign in (("H", "triangle-down", "top center", "#dc2626", 1),
+                                       ("L", "triangle-up", "bottom center", "#16a34a", -1)):
+        q = p[p["kind"] == kind]
+        if q.empty:
+            continue
+        off = atr.reindex(q["date"]).fillna(0).values * 0.4
+        full = [f"{lb or ('Đỉnh' if kind == 'H' else 'Đáy')} {pr:,.2f}" for lb, pr in zip(q["label"], q["price"])]
+        txt = [t if i in show_txt else "" for i, t in zip(q.index, full)]
+        fig.add_trace(go.Scatter(x=q["date"], y=q["price"] + sign * off, mode="markers+text", text=txt,
+                                 customdata=full, textposition=pos,
+                                 textfont=dict(size=11, color=col), marker=dict(symbol=sym_, size=8, color=col),
+                                 name="Đỉnh" if kind == "H" else "Đáy", showlegend=False, cliponaxis=False,
+                                 hovertemplate="%{x|%d/%m/%Y}: %{customdata}<extra></extra>"), **kw)
+
+
+RANGES = {"1 tháng": 22, "3 tháng": 66, "6 tháng": 130, "1 năm": 250, "2 năm": 500, "Tất cả": 1000}
+
+
+def pick_range(key):
+    """Nút chọn khoảng thời gian (dùng chung cho các biểu đồ)."""
+    st.session_state.setdefault("range", "6 tháng")
+    lab = st.radio("Khoảng thời gian", list(RANGES), horizontal=True, key=f"range_{key}",
+                   index=list(RANGES).index(st.session_state["range"]), label_visibility="collapsed")
+    st.session_state["range"] = lab
+    return RANGES[lab]
+
+
 # ------------------------------------------------------------------ header
 st.title(f"{sym} — {info.get('companyName', '')}")
 status = "🟢 Đang trong phiên giao dịch" if market_open() else "⚪ Ngoài giờ giao dịch"
@@ -169,20 +216,27 @@ c[3].metric("P/B", f"{r['PRICE_TO_BOOK']:.2f}" if r.get("PRICE_TO_BOOK") else "�
 c[4].metric("ROE", pct(r.get("ROAE_TR_AVG5Q")))
 c[5].metric("KL phiên", fmt_big(last["volume"]), f"{last['volume'] / last['VOL20'] - 1:+.0%} vs TB20")
 
+pts = A.swing_points(d, **SW)
+ms = A.market_structure(d, pts, sw_pairs)
+
 sig = A.signals(d)
 score = sig["Điểm"].mean()
 label, color = A.verdict(score)
 
-tabs = st.tabs(["📊 Biểu đồ", "🚦 Tín hiệu kỹ thuật", "🔮 Dự báo", "💰 Định giá & chỉ số", "📑 Báo cáo tài chính",
+tabs = st.tabs(["📊 Biểu đồ", "⛰️ Đỉnh đáy & cấu trúc", "🚦 Tín hiệu kỹ thuật", "🔮 Dự báo", "💰 Định giá & chỉ số", "📑 Báo cáo tài chính",
                 "📰 Tin tức", "📖 Giải thích chỉ số"])
 
 # ================================================================== 1. Biểu đồ
 with tabs[0]:
+    chart_days = pick_range("main")
     v = d.tail(chart_days)
-    opts = st.multiselect("Lớp phủ", ["SMA20", "SMA50", "SMA200", "Bollinger", "Hỗ trợ/Kháng cự"],
-                          default=["SMA20", "SMA50", "Hỗ trợ/Kháng cự"])
-    fig = make_subplots(rows=4, cols=1, shared_xaxes=True, vertical_spacing=0.02,
-                        row_heights=[0.55, 0.15, 0.15, 0.15])
+    opts = st.multiselect("Lớp phủ", ["SMA20", "SMA50", "SMA200", "Bollinger", "Hỗ trợ/Kháng cự", "Đỉnh/đáy"],
+                          default=["SMA20", "SMA50", "Đỉnh/đáy"])
+    lower = st.multiselect("Khung phụ bên dưới", ["Khối lượng", "RSI", "MACD"], default=["Khối lượng", "RSI"])
+    nrow = 1 + len(lower)
+    rowof = {name: i + 2 for i, name in enumerate(lower)}
+    fig = make_subplots(rows=nrow, cols=1, shared_xaxes=True, vertical_spacing=0.03,
+                        row_heights=[0.7] + [0.3 / len(lower)] * len(lower) if lower else [1])
     fig.add_trace(go.Candlestick(x=v.index, open=v["open"], high=v["high"], low=v["low"], close=v["close"],
                                  name="Giá", increasing_line_color="#16a34a", decreasing_line_color="#dc2626"), 1, 1)
     for ma, col in (("SMA20", "#f59e0b"), ("SMA50", "#3b82f6"), ("SMA200", "#a855f7")):
@@ -200,22 +254,35 @@ with tabs[0]:
         for lv in res:
             fig.add_hline(y=lv, line=dict(color="#dc2626", width=1, dash="dash"), row=1, col=1,
                           annotation_text=f"KC {lv:,.2f}", annotation_position="left")
-    colors = np.where(v["close"] >= v["open"], "#16a34a", "#dc2626")
-    fig.add_trace(go.Bar(x=v.index, y=v["volume"], marker_color=colors, name="Khối lượng", showlegend=False), 2, 1)
-    fig.add_trace(go.Scatter(x=v.index, y=v["VOL20"], line=dict(color="#f59e0b", width=1), name="KL TB20"), 2, 1)
-    fig.add_trace(go.Scatter(x=v.index, y=v["RSI"], line=dict(color="#8b5cf6", width=1.3), name="RSI"), 3, 1)
-    fig.add_hline(y=70, line=dict(color="#dc2626", width=0.8, dash="dot"), row=3, col=1)
-    fig.add_hline(y=30, line=dict(color="#16a34a", width=0.8, dash="dot"), row=3, col=1)
-    fig.add_trace(go.Bar(x=v.index, y=v["MACD_hist"], marker_color=np.where(v["MACD_hist"] >= 0, "#16a34a", "#dc2626"),
-                         name="MACD hist", showlegend=False), 4, 1)
-    fig.add_trace(go.Scatter(x=v.index, y=v["MACD"], line=dict(color="#3b82f6", width=1.2), name="MACD"), 4, 1)
-    fig.add_trace(go.Scatter(x=v.index, y=v["MACD_signal"], line=dict(color="#f59e0b", width=1.2), name="Signal"), 4, 1)
-    fig.update_layout(height=820, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=10, b=10),
-                      legend=dict(orientation="h", y=1.02), hovermode="x unified")
-    fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])])
-    for i, t in enumerate(["Giá", "KL", "RSI", "MACD"], 1):
-        fig.update_yaxes(title_text=t, row=i, col=1)
-    st.plotly_chart(fig, use_container_width=True)
+    if "Đỉnh/đáy" in opts:
+        add_swings(fig, pts[pts["date"] >= v.index[0]], d["ATR"], row=1)
+    if "Khối lượng" in rowof:
+        rk = rowof["Khối lượng"]
+        colors = np.where(v["close"] >= v["open"], "#16a34a", "#dc2626")
+        fig.add_trace(go.Bar(x=v.index, y=v["volume"], marker_color=colors, name="Khối lượng", showlegend=False), rk, 1)
+        fig.add_trace(go.Scatter(x=v.index, y=v["VOL20"], line=dict(color="#f59e0b", width=1), name="KL TB20", showlegend=False), rk, 1)
+    if "RSI" in rowof:
+        rk = rowof["RSI"]
+        fig.add_trace(go.Scatter(x=v.index, y=v["RSI"], line=dict(color="#8b5cf6", width=1.3), name="RSI", showlegend=False), rk, 1)
+        fig.add_hline(y=70, line=dict(color="#dc2626", width=0.8, dash="dot"), row=rk, col=1)
+        fig.add_hline(y=30, line=dict(color="#16a34a", width=0.8, dash="dot"), row=rk, col=1)
+    if "MACD" in rowof:
+        rk = rowof["MACD"]
+        fig.add_trace(go.Bar(x=v.index, y=v["MACD_hist"], marker_color=np.where(v["MACD_hist"] >= 0, "#16a34a", "#dc2626"),
+                             name="MACD hist", showlegend=False), rk, 1)
+        fig.add_trace(go.Scatter(x=v.index, y=v["MACD"], line=dict(color="#3b82f6", width=1.2), name="MACD", showlegend=False), rk, 1)
+        fig.add_trace(go.Scatter(x=v.index, y=v["MACD_signal"], line=dict(color="#f59e0b", width=1.2), name="Signal", showlegend=False), rk, 1)
+    fig.update_layout(height=560 + 150 * len(lower), xaxis_rangeslider_visible=False,
+                      margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=1.04, x=0),
+                      hovermode="x unified")
+    fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])], showgrid=False)
+    fig.update_yaxes(gridcolor="rgba(148,163,184,0.2)")
+    fig.update_yaxes(title_text="Giá", row=1, col=1)
+    for name, rk in rowof.items():
+        fig.update_yaxes(title_text={"Khối lượng": "KL"}.get(name, name), row=rk, col=1)
+    st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
+    st.caption("Kéo chuột quanh một vùng để phóng to, nhấp đúp để về như cũ. "
+               "Chỉ 8 đỉnh/đáy gần nhất có ghi chữ, rê chuột vào ▲▼ cũ hơn để xem nhãn và giá.")
 
     # Hiệu suất so với VN-Index
     idx, _ = safe(load_price, "VNINDEX", bucket(every if auto else 5), D.DATA_VERSION, default=(pd.DataFrame(), None))
@@ -228,8 +295,59 @@ with tabs[0]:
     st.markdown("**Hiệu suất giá**")
     st.dataframe(pd.DataFrame(perf).style.format("{:+.2%}"), use_container_width=True)
 
-# ================================================================== 2. Tín hiệu
+# ================================================================== 2. Đỉnh đáy & cấu trúc
 with tabs[1]:
+    st.caption("Đỉnh đáy được xác định bằng **thuật toán cố định** theo bộ tiêu chí ở thanh bên trái "
+               "(⛰️ Tiêu chí đỉnh đáy), nên cùng dữ liệu luôn cho cùng kết quả. Đây là cách *đọc* cấu trúc đã xảy ra, "
+               "không phải dự báo đỉnh đáy tương lai.")
+    a, b = st.columns([1, 2])
+    with a:
+        st.markdown(f"<div style='padding:18px;border-radius:12px;background:{ms['color']}22;border:2px solid {ms['color']};text-align:center'>"
+                    f"<div style='font-size:14px;opacity:.8'>Cấu trúc thị trường (khung ngày)</div>"
+                    f"<div style='font-size:30px;font-weight:700;color:{ms['color']}'>{ms['trend']}</div>"
+                    f"<div>dựa trên {sw_pairs} cặp đỉnh đáy chính gần nhất</div></div>", unsafe_allow_html=True)
+        st.write("")
+        for line in ms["reasons"]:
+            st.markdown(f"- {line}")
+        if ms["invalid"] is not None:
+            st.markdown(f"**Điểm vô hiệu cấu trúc:** {ms['invalid']:,.2f} "
+                        f"({ms['invalid'] / price - 1:+.1%} so với giá) — "
+                        + ("đóng cửa dưới mức này thì cấu trúc tăng không còn." if ms["trend"] == "TĂNG"
+                           else "đóng cửa trên mức này thì cấu trúc giảm không còn."))
+        if ms["warn"]:
+            st.warning(ms["warn"])
+    with b:
+        v2 = d.tail(pick_range("swing"))
+        f2 = go.Figure(go.Candlestick(x=v2.index, open=v2["open"], high=v2["high"], low=v2["low"], close=v2["close"],
+                                      name="Giá", increasing_line_color="#16a34a", decreasing_line_color="#dc2626"))
+        vp = pts[pts["date"] >= v2.index[0]]
+        if len(vp):
+            f2.add_trace(go.Scatter(x=vp["date"], y=vp["price"], mode="lines", line=dict(color="#64748b", width=1, dash="dot"),
+                                    name="Đường nối đỉnh đáy", hoverinfo="skip"))
+        add_swings(f2, vp, d["ATR"])
+        if ms["invalid"] is not None:
+            f2.add_hline(y=ms["invalid"], line=dict(color=ms["color"], width=1, dash="dash"),
+                         annotation_text=f"Vô hiệu {ms['invalid']:,.2f}", annotation_position="left")
+        f2.update_layout(height=520, xaxis_rangeslider_visible=False, margin=dict(l=10, r=10, t=20, b=10),
+                         showlegend=False)
+        f2.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])], showgrid=False)
+        f2.update_yaxes(gridcolor="rgba(148,163,184,0.2)")
+        st.plotly_chart(f2, use_container_width=True, config={"displaylogo": False})
+    with st.expander(f"Danh sách {min(len(pts), 20)} đỉnh/đáy chính gần nhất"):
+        t = pts.tail(20).iloc[::-1].copy()
+        t["Loại"] = t["kind"].map({"H": "Đỉnh", "L": "Đáy"})
+        t["Ngày"] = t["date"].dt.strftime("%d/%m/%Y")
+        st.dataframe(t[["Ngày", "Loại", "label", "price"]].rename(columns={"label": "Nhãn", "price": "Giá"}),
+                     hide_index=True, use_container_width=True)
+    with st.expander("Kiểm tra lại kết quả (checklist)"):
+        st.markdown("- Những điểm được đánh dấu có thực sự là đỉnh, đáy đáng chú ý không?\n"
+                    "- Có bỏ sót điểm đảo chiều rõ ràng nào không? Nếu có, giảm *Biên độ tối thiểu* hoặc *Số nến*.\n"
+                    "- Quá nhiều điểm nhỏ? Tăng *Biên độ tối thiểu*.\n"
+                    "- Kết luận xu hướng có khớp với cấu trúc bạn thấy trên biểu đồ không?\n"
+                    f"- Lưu ý: đỉnh/đáy mới nhất chỉ hiện sau khi đã có đủ {sw_right} nến xác nhận.")
+
+# ================================================================== 3. Tín hiệu
+with tabs[2]:
     a, b = st.columns([1, 2])
     with a:
         st.markdown(f"<div style='padding:18px;border-radius:12px;background:{color}22;border:2px solid {color};text-align:center'>"
@@ -248,7 +366,7 @@ with tabs[1]:
         st.dataframe(show[["Chỉ báo", "Giá trị", "Tín hiệu", "Diễn giải"]], hide_index=True, use_container_width=True, height=460)
 
 # ================================================================== 3. Dự báo
-with tabs[2]:
+with tabs[3]:
     st.info("Các mô hình dưới đây dựa trên dữ liệu quá khứ, **không đảm bảo** kết quả tương lai. "
             "Hãy chú ý độ chính xác kiểm định — thị trường chứng khoán rất khó dự đoán.")
     mc = A.monte_carlo(d["close"], horizon)
@@ -299,7 +417,7 @@ with tabs[2]:
         st.bar_chart(ml["importance"])
 
 # ================================================================== 4. Định giá
-with tabs[3]:
+with tabs[4]:
     pe_h = safe(load_ratio_hist, sym, "PRICE_TO_EARNINGS", default=pd.Series(dtype=float))
     pb_h = safe(load_ratio_hist, sym, "PRICE_TO_BOOK", default=pd.Series(dtype=float))
     left, right = st.columns([1, 1])
@@ -355,7 +473,7 @@ with tabs[3]:
         st.plotly_chart(fig, use_container_width=True)
 
 # ================================================================== 5. BCTC
-with tabs[4]:
+with tabs[5]:
     yearly = st.radio("Kỳ báo cáo", ["Quý", "Năm"], horizontal=True) == "Năm"
     inc = safe(load_income, sym, yearly, default=pd.DataFrame())
     if inc is None or inc.empty:
@@ -393,7 +511,7 @@ with tabs[4]:
                 st.dataframe((bs / 1e9).style.format("{:,.1f}", na_rep="–"), use_container_width=True, height=600)
 
 # ================================================================== 6. Tin tức
-with tabs[5]:
+with tabs[6]:
     items, news_at = safe(load_news, sym, info.get("shortName", ""), bucket(10, 30), default=([], None))
     if not items:
         st.warning("Không tải được tin tức.")
@@ -406,7 +524,7 @@ with tabs[5]:
         st.caption(f"Nguồn: Google News, lấy lúc {news_at:%H:%M %d/%m/%Y}")
 
 # ================================================================== 7. Giải thích
-with tabs[6]:
+with tabs[7]:
     G.render(sym, price, r, last)
 
 if st.session_state.get("errors"):

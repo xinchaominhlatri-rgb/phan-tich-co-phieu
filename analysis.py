@@ -302,3 +302,92 @@ def valuation(price_k: float, r: dict, pe_hist: pd.Series, pb_hist: pd.Series,
     if len(df):
         df["Chênh lệch vs giá"] = df["Giá trị (nghìn đ)"] / price_k - 1
     return df
+
+
+# ================================================================ Đỉnh đáy & cấu trúc thị trường
+# Theo bộ tiêu chí 7 mục: (1) Swing High, (2) Swing Low, (3) chỉ dùng nến đã xác nhận,
+# (4) ngưỡng biên độ tối thiểu tách đỉnh đáy chính khỏi dao động nhỏ, (5) xử lý hai đỉnh/đáy liền nhau,
+# (6) gắn nhãn HH/LH/HL/LL, (7) kết luận cấu trúc từ N cặp đỉnh đáy gần nhất.
+# Thuật toán cố định nên cùng dữ liệu luôn cho cùng kết quả.
+def swing_points(d: pd.DataFrame, left: int = 3, right: int = 3, atr_mult: float = 1.5) -> pd.DataFrame:
+    """Trả về các đỉnh/đáy chính: cột date, kind ('H'/'L'), price, label (HH/LH/HL/LL hoặc '')."""
+    h, l = d["high"].values, d["low"].values
+    atr = d["ATR"].values if "ATR" in d else np.full(len(d), np.nan)
+    n = len(d)
+    cands = []
+    for i in range(left, n - right):  # chỉ nến có đủ `right` nến đóng phía sau -> đã xác nhận
+        wh, wl = h[i - left:i + right + 1], l[i - left:i + right + 1]
+        # Swing High: đỉnh cao nhất cửa sổ (nếu bằng nhau, lấy nến đầu tiên)
+        if h[i] == wh.max() and np.argmax(wh) == left:
+            cands.append((i, "H", h[i]))
+        if l[i] == wl.min() and np.argmin(wl) == left:
+            cands.append((i, "L", l[i]))
+
+    pts: list[list] = []  # [i, kind, price]
+    for i, kind, p in cands:
+        if not pts:
+            pts.append([i, kind, p])
+            continue
+        li, lk, lp = pts[-1]
+        if kind == lk:
+            # (5) hai đỉnh (hoặc hai đáy) liền nhau: giữ điểm cực trị hơn
+            if (kind == "H" and p > lp) or (kind == "L" and p < lp):
+                pts[-1] = [i, kind, p]
+            continue
+        # (4) điểm ngược chiều chỉ được tính khi biên độ đủ lớn
+        thr = atr_mult * (atr[i] if np.isfinite(atr[i]) else 0)
+        if abs(p - lp) >= thr:
+            pts.append([i, kind, p])
+
+    out = pd.DataFrame(pts, columns=["i", "kind", "price"])
+    if out.empty:
+        return out.assign(date=pd.Series(dtype="datetime64[ns]"), label=pd.Series(dtype=str))
+    out["date"] = d.index[out["i"].values]
+    labels = []
+    last_h = last_l = None
+    for _, row in out.iterrows():
+        if row["kind"] == "H":
+            labels.append("" if last_h is None else ("HH" if row["price"] > last_h else "LH"))
+            last_h = row["price"]
+        else:
+            labels.append("" if last_l is None else ("HL" if row["price"] > last_l else "LL"))
+            last_l = row["price"]
+    out["label"] = labels
+    return out
+
+
+def market_structure(d: pd.DataFrame, pts: pd.DataFrame, pairs: int = 2) -> dict:
+    """(7) Kết luận cấu trúc từ `pairs` cặp đỉnh/đáy gần nhất, kèm lý do và điểm vô hiệu."""
+    res = {"trend": "CHƯA RÕ", "color": "#ca8a04", "reasons": [], "invalid": None, "warn": None,
+           "last_high": None, "last_low": None}
+    hs = pts[(pts["kind"] == "H") & (pts["label"] != "")].tail(pairs)
+    ls = pts[(pts["kind"] == "L") & (pts["label"] != "")].tail(pairs)
+    allh, alll = pts[pts["kind"] == "H"], pts[pts["kind"] == "L"]
+    if len(allh):
+        res["last_high"] = allh.iloc[-1]
+    if len(alll):
+        res["last_low"] = alll.iloc[-1]
+    if len(hs) < pairs or len(ls) < pairs:
+        res["reasons"].append(f"Chưa đủ {pairs} cặp đỉnh/đáy chính để kết luận.")
+        return res
+
+    def desc(rows):
+        return ", ".join(f"{r.label} {r.price:,.2f} ({r.date:%d/%m/%Y})" for r in rows.itertuples())
+
+    res["reasons"] += [f"Đỉnh gần nhất: {desc(hs)}", f"Đáy gần nhất: {desc(ls)}"]
+    close = d["close"].iloc[-1]
+    if (hs["label"] == "HH").all() and (ls["label"] == "HL").all():
+        res.update(trend="TĂNG", color="#16a34a", invalid=float(ls.iloc[-1]["price"]))
+        res["reasons"].append("Đỉnh sau cao hơn đỉnh trước và đáy sau cao hơn đáy trước → cấu trúc tăng.")
+        if close < res["invalid"]:
+            res["warn"] = (f"Giá đóng cửa {close:,.2f} đã xuống dưới đáy HL gần nhất {res['invalid']:,.2f} "
+                           "→ cấu trúc tăng có thể đang bị phá vỡ (chưa xác nhận bằng đỉnh/đáy mới).")
+    elif (hs["label"] == "LH").all() and (ls["label"] == "LL").all():
+        res.update(trend="GIẢM", color="#dc2626", invalid=float(hs.iloc[-1]["price"]))
+        res["reasons"].append("Đỉnh sau thấp hơn đỉnh trước và đáy sau thấp hơn đáy trước → cấu trúc giảm.")
+        if close > res["invalid"]:
+            res["warn"] = (f"Giá đóng cửa {close:,.2f} đã vượt đỉnh LH gần nhất {res['invalid']:,.2f} "
+                           "→ cấu trúc giảm có thể đang bị phá vỡ (chưa xác nhận bằng đỉnh/đáy mới).")
+    else:
+        res["reasons"].append("Đỉnh và đáy không cùng theo một chiều tăng hoặc giảm → chưa rõ, không cố kết luận.")
+    return res
